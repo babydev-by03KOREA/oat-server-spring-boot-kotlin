@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: oat-server
+
+serial:
+  port: /dev/cu.usbserial-A5069RR4   # 1번에서 확인한 이름으로 바꾸기
