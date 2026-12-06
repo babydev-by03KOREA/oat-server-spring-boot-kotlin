@@ -20,10 +20,21 @@ if [ -f server.pid ] && kill -0 "$(cat server.pid)" 2>/dev/null; then
 fi
 
 # 2. 포트가 다른 프로그램에 잡혀 있는지 확인
-if lsof -i :$PORT -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "포트 $PORT 를 다른 프로그램이 쓰고 있어요:"
-  lsof -i :$PORT -sTCP:LISTEN
-  exit 1
+# 2. 포트를 잡은 프로그램 확인: 우리 서버면 끄고, 다른 프로그램이면 멈추기
+PORT_PID=$(lsof -t -i :$PORT -sTCP:LISTEN 2>/dev/null || true)
+if [ -n "$PORT_PID" ]; then
+  if ps -p "$PORT_PID" -o command= | grep -q "oat-server"; then
+    echo "포트 $PORT 에 남아 있던 이전 서버 종료 (PID $PORT_PID)"
+    kill "$PORT_PID"
+    for i in {1..10}; do
+      kill -0 "$PORT_PID" 2>/dev/null || break
+      sleep 1
+    done
+  else
+    echo "포트 $PORT 를 다른 프로그램이 쓰고 있어요:"
+    lsof -i :$PORT -sTCP:LISTEN
+    exit 1
+  fi
 fi
 
 # 3. 빌드

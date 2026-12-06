@@ -39,32 +39,34 @@ class SerialTemperatureReader(
 
     private fun readLoop() {
         while (running) {
-            val port = SerialPort.getCommPort(portName)
-            port.setComPortParameters(115200, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY)
-            port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 0, 0)
-
-            if (!port.openPort()) {
-                log.warn("시리얼 포트를 열 수 없어요: {} (screen이 켜져 있거나 선이 빠졌는지 확인)", portName)
-                sleepQuietly(3000)
-                continue
-            }
-            log.info("시리얼 연결됨: {}", portName)
-
+            var port: SerialPort? = null
             try {
-                port.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line ->
-                        pattern.find(line)?.let { match ->
-                            val celsius = match.groupValues[1].toDouble()
-                            val reading = TemperatureReading(celsius, Instant.now())
-                            store.add(reading)
-                            events.publishEvent(reading)   // 새 온도 이벤트 → 방송국이 앱들에 밀어 줌
+                // 포트가 아직 안 생겼으면 여기서 예외 → 아래 catch가 받아서 3초 뒤 재시도
+                port = SerialPort.getCommPort(portName)
+                port.setComPortParameters(115200, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY)
+                // 5초 동안 아무것도 안 오면 예외 → 끊긴 걸로 보고 재연결 (STM32는 0.8초마다 보내요)
+                port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 5000, 0)
+
+                if (!port.openPort()) {
+                    log.warn("시리얼 포트를 열 수 없어요: {} (screen이 켜져 있거나 선이 빠졌는지 확인)", portName)
+                } else {
+                    log.info("시리얼 연결됨: {}", portName)
+                    port.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            pattern.find(line)?.let { match ->
+                                val celsius = match.groupValues[1].toDouble()
+                                val reading = TemperatureReading(celsius, Instant.now())
+                                store.add(reading)
+                                events.publishEvent(reading)
+                            }
                         }
                     }
+                    log.warn("시리얼 데이터가 끝났어요. 다시 연결할게요")
                 }
             } catch (e: Exception) {
-                log.warn("시리얼 연결 끊김: {}", e.message)
+                log.warn("시리얼 오류: {} — 3초 뒤 다시 연결", e.javaClass.simpleName)
             } finally {
-                port.closePort()
+                port?.closePort()
             }
             sleepQuietly(3000)
         }
