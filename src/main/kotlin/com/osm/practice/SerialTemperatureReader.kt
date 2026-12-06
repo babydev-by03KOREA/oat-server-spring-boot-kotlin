@@ -3,6 +3,7 @@ package com.osm.practice
 import com.fazecast.jSerialComm.SerialPort
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.SmartLifecycle
 import org.springframework.stereotype.Component
 import java.time.Instant
@@ -11,6 +12,7 @@ import java.time.Instant
 @Component
 class SerialTemperatureReader(
     private val store: TemperatureStore,
+    private val events: ApplicationEventPublisher,
     @Value("\${serial.port}") private val portName: String,
 ) : SmartLifecycle {
 
@@ -53,7 +55,9 @@ class SerialTemperatureReader(
                     lines.forEach { line ->
                         pattern.find(line)?.let { match ->
                             val celsius = match.groupValues[1].toDouble()
-                            store.add(TemperatureReading(celsius, Instant.now()))
+                            val reading = TemperatureReading(celsius, Instant.now())
+                            store.add(reading)
+                            events.publishEvent(reading)   // 새 온도 이벤트 → 방송국이 앱들에 밀어 줌
                         }
                     }
                 }
